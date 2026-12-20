@@ -1,10 +1,9 @@
 // Opzioni del telefono, separate dagli allenamenti. Va caricato prima dello stile per non far lampeggiare il tema.
 const PREFS_KEY = 'gymtracker-prova-opzioni';
-const prefs = { theme: 'light', timer: true };
+const prefs = { theme: 'light' };
 try {
   const p = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
   if (['light', 'dark', 'auto'].includes(p.theme)) prefs.theme = p.theme;
-  if (typeof p.timer === 'boolean') prefs.timer = p.timer;
 } catch {}
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {
