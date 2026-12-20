@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>GYMTRACKER</title>
+<title>GYMTRACKER prova</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="GYMTRACKER">
+<meta name="apple-mobile-web-app-title" content="GYM prova">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#f6f3e8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'">
@@ -20,11 +20,11 @@
 </head>
 <body>
 <header class="top">
-  <h1 id="title"></h1>
+  <div><h1><span>Oggi</span></h1><p id="date"></p></div>
   <button class="link" data-a="options">Opzioni</button>
 </header>
 <main id="list"></main>
-<nav class="days" id="days" aria-label="Giorni"></nav>
+<div class="bar" id="bar" hidden><div><span class="rest" hidden>Recupero <b></b></span><button class="primary" data-a="finish">Fine allenamento</button></div></div>
 <div id="float"></div>
 <dialog id="page" aria-labelledby="page-title"></dialog>
 <script type="module" src="app.js"></script>

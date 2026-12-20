@@ -1,9 +1,10 @@
-/* Dati
-   ex:   [{ id, name, group, sets, goal, note }]    tutti gli esercizi usati (goal = ripetizioni obiettivo)
-   days: [[id, …], [id, …], [id, …]]                quali esercizi ci sono in ogni giorno
-   log:  [{ id, ex, day, t, sets: [{kg, reps, done}] }] una voce per esercizio e allenamento
-   Lo storico segue l'esercizio: toglierlo o cambiarlo in un giorno non tocca i carichi. */
-const KEY = 'carichi';
+/* Versione di prova: un solo allenamento alla volta, senza giorni fissi.
+   Dati
+   ex:    [{ id, name, group, sets, goal, note }]     tutti gli esercizi usati (goal = ripetizioni obiettivo)
+   today: { t, ids: [id, …] }                         esercizi scelti per l'allenamento in corso e ora di inizio
+   log:   [{ id, ex, t, sets: [{kg, reps, done}] }]   una voce per esercizio e allenamento
+   Le serie si salvano a ogni spunta: "Fine allenamento" svuota solo la schermata. */
+const KEY = 'gymtracker-prova';
 const KG_STEP = 2.5, KG_STEP_DUMBBELL = 2; // il secondo vale se il nome contiene "manubri" o "manubrio"
 const FIRST_REPS = 8;
 const MONTH = 30 * 864e5, WEEK = 7 * 864e5;
@@ -15,17 +16,17 @@ const page = $('#page');
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => n == null ? '' : n.toLocaleString('it-IT', { maximumFractionDigits: 2, useGrouping: false });
-const blank = () => ({ v: 2, ex: [], days: [[], [], []], log: [], backup: null });
+const blank = () => ({ v: 3, ex: [], today: { t: null, ids: [] }, log: [], backup: null });
 const GROUPS = ['Petto', 'Schiena', 'Spalle', 'Tricipiti', 'Bicipiti', 'Gambe'];
 
 const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const MINUS = icon('M5 12h14'), PLUS = icon('M5 12h14M12 5v14'), CHECK = icon('M5 12.5l4.5 4.5L19 7.5');
 
 let db = load();
-let day = 0;
 let open = null;     // esercizio aperto nella lista
 let openPast = null; // voce aperta nello storico
 let before = null;   // valore del campo prima che l'utente scriva
+let resumeTo = null; // dati com'erano prima di "Fine allenamento"
 let pastSnap = null; // dati com'erano quando si è aperta una voce dello storico
 
 /* Archivio */
@@ -34,52 +35,48 @@ function clean(d) {
   const num = (x, min, max) => typeof x === 'number' && x >= min && x <= max;
   const id = x => typeof x === 'string' && /^[\w-]{1,64}$/.test(x);
   const when = x => num(x, 1, 8e15) ? x : null;
-  if (!d || d.v !== 2 || !Array.isArray(d.ex) || !Array.isArray(d.days) || d.days.length !== 3 || !Array.isArray(d.log)) return null;
+  if (!d || d.v !== 3 || !Array.isArray(d.ex) || !Array.isArray(d.log)) return null;
   if (!d.ex.every(e => e && id(e.id) && typeof e.name === 'string' && e.name.trim() && Number.isInteger(e.sets) && num(e.sets, 1, 10))) return null;
   if (!d.log.every(l => l && id(l.id) && id(l.ex) && when(l.t) && Array.isArray(l.sets) && l.sets.length && l.sets.length <= 20
     && l.sets.every(x => x && (x.kg === null || num(x.kg, 0, 999)) && (x.reps === null || num(x.reps, 0, 999))))) return null;
-  if (!d.days.every(x => Array.isArray(x) && x.every(id))) return null;
   const ids = new Set(d.ex.map(e => e.id));
   if (ids.size !== d.ex.length || new Set(d.log.map(l => l.id)).size !== d.log.length) return null;
-  const days = d.days.map(x => [...new Set(x)].filter(i => ids.has(i)));
+  const t = d.today && when(d.today.t), chosen = t && Array.isArray(d.today.ids) ? [...new Set(d.today.ids)].filter(i => ids.has(i)) : [];
   return {
-    v: 2,
+    v: 3,
     ex: d.ex.map(e => ({
       id: e.id, name: e.name.trim().slice(0, 60), group: GROUPS.includes(e.group) ? e.group : null, sets: e.sets,
       goal: Number.isInteger(e.goal) && num(e.goal, 1, 99) ? e.goal : null, note: typeof e.note === 'string' ? e.note.slice(0, 120) : '',
     })),
-    days,
+    today: { t: chosen.length ? t : null, ids: chosen },
     log: d.log.filter(l => ids.has(l.ex)).map(l => ({
-      id: l.id, ex: l.ex, t: l.t, day: [0, 1, 2].includes(l.day) ? l.day : Math.max(0, days.findIndex(x => x.includes(l.ex))),
+      id: l.id, ex: l.ex, t: l.t,
       sets: l.sets.map(x => ({ kg: x.kg, reps: x.reps, done: x.done === true && x.reps >= 1 })),
     })),
     backup: when(d.backup), snooze: when(d.snooze),
   };
 }
 function read(raw) {
-  try { const d = JSON.parse(raw); return clean(d && d.v === 1 ? upgrade(d) : d); } catch { return null; }
+  try { const d = JSON.parse(raw); return clean(d && d.v < 3 ? upgrade(d) : d); } catch { return null; }
 }
-// Prima versione: esercizi separati per giorno. Quelli con lo stesso nome diventano uno solo, con un unico storico.
+// Copie della versione a tre giorni: si tengono esercizi e storico, i giorni non servono più.
 function upgrade(d) {
+  if (d.v === 2) return { ...d, v: 3, today: null };
   const out = { ...blank(), backup: d.backup || null }, to = {};
-  d.days.forEach((x, i) => x.ex.forEach(e => {
+  d.days.forEach(x => x.ex.forEach(e => {
     const name = e.name.trim();
     let same = out.ex.find(o => o.name.toLowerCase() === name.toLowerCase());
     if (!same) out.ex.push(same = { ...e, name, group: /^panca/i.test(name) ? 'Petto' : null });
-    to[e.id] = { ex: same.id, day: i };
-    if (!out.days[i].includes(same.id)) out.days[i].push(same.id);
+    to[e.id] = same.id;
   }));
-  out.log = d.log.filter(l => to[l.ex]).map(l => ({ ...l, ...to[l.ex] }));
+  out.log = d.log.filter(l => to[l.ex]).map(l => ({ ...l, ex: to[l.ex] }));
   return out;
 }
 function load() {
   const raw = localStorage.getItem(KEY);
   if (!raw) return blank();
   const d = read(raw);
-  if (d) {
-    if (raw.startsWith('{"v":1,')) localStorage.setItem(KEY + '-v1', raw);
-    return d;
-  }
+  if (d) return d;
   localStorage.setItem(KEY + '-illeggibile', raw);
   return blank();
 }
@@ -91,7 +88,7 @@ function save() {
 
 /* Avvisi e Annulla */
 let undoTo = null, toastTimer;
-const snap = () => ({ data: JSON.stringify(db), day, open });
+const snap = () => ({ data: JSON.stringify(db), open });
 function hideToast() { clearTimeout(toastTimer); undoTo = null; $$('.toast').forEach(t => t.remove()); }
 function toast(text, undo = null) {
   hideToast();
@@ -105,13 +102,13 @@ function toast(text, undo = null) {
 }
 const changedPast = el => { if (el.closest('#page')) toast('Voce modificata', pastSnap); };
 
-/* Timer di recupero: conta da quando spunti una serie, dentro il pulsante del giorno attivo */
+/* Timer di recupero: conta da quando spunti una serie, nella barra in basso */
 let restFrom = 0, restTick;
 function showRest() {
   const s = Math.floor((Date.now() - restFrom) / 1000);
   if (restFrom && s >= 600) return rest(0);
-  const text = restFrom ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '';
-  $$('#days button').forEach((b, i) => { $('small', b).textContent = i === day ? text : ''; });
+  $('#bar .rest').hidden = !restFrom;
+  $('#bar b').textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 function rest(from) {
   restFrom = from;
@@ -124,7 +121,7 @@ function rest(from) {
 const entry = id => db.log.find(l => l.id === id);
 const exercise = id => db.ex.find(e => e.id === id);
 const kgStep = id => /manubri/i.test((exercise(id) || {}).name) ? KG_STEP_DUMBBELL : KG_STEP;
-const today = () => db.days[day].map(exercise);
+const today = () => db.today.ids.map(exercise);
 const done = l => l.sets.filter(s => s.done);
 const top = sets => Math.max(...sets.map(s => s.kg || 0));
 const isNow = l => new Date(l.t).toDateString() === new Date().toDateString() || Date.now() - l.t < SAME_SESSION;
@@ -141,15 +138,17 @@ function create(ex, t, last) {
     const r = ref[i] || ref[ref.length - 1];
     return { kg: r ? r.kg : null, reps: r ? r.reps : null, done: false };
   });
-  const l = { id: uid(), ex: ex.id, day, t, sets };
+  const l = { id: uid(), ex: ex.id, t, sets };
   db.log.push(l);
   return l;
 }
-function prune() { db.log = db.log.filter(l => done(l).length || isNow(l)); }
-
-function pickDay() {
-  const last = db.log.filter(l => done(l).length).sort((a, b) => b.t - a.t)[0];
-  return !last ? 0 : isNow(last) ? last.day : (last.day + 1) % 3;
+// Restano le voci con serie fatte e quelle aperte nell'allenamento in corso.
+function prune() { db.log = db.log.filter(l => done(l).length || (isNow(l) && db.today.ids.includes(l.ex))); }
+const dayOver = () => db.today.ids.length > 0 && !isNow(db.today);
+function clearDay() {
+  db.today = { t: null, ids: [] };
+  open = null;
+  prune();
 }
 
 // Promemoria: allenamenti non ancora copiati e ultima copia (o primo allenamento) più vecchia di 30 giorni.
@@ -251,11 +250,11 @@ function stepper(i, f, label) {
     <button data-a="step" data-f="${f}" data-i="${i}" data-d="1" aria-label="Più ${label}, serie ${i + 1}">${PLUS}</button>
   </div>`;
 }
-function editor(l, actions, intro = '') {
+function editor(l, actions, intro = '', size = '') {
   return `<div class="fold"><div class="editor" data-entry="${l.id}">${intro}
     <div class="set cols" aria-hidden="true"><span></span><span>kg</span><span>rip.</span><span></span></div>
     ${l.sets.map((_, i) => `<div class="set" data-i="${i}"><span class="n">${i + 1}</span>${stepper(i, 'kg', 'Chili')}${stepper(i, 'reps', 'Ripetizioni')}
-      <button class="check" data-a="check" data-i="${i}" aria-label="Serie ${i + 1} fatta">${CHECK}</button></div>`).join('')}
+      <button class="check" data-a="check" data-i="${i}" aria-label="Serie ${i + 1} fatta">${CHECK}</button></div>`).join('')}${size}
     <div class="actions">${actions}</div></div></div>`;
 }
 // Aggiorna i valori senza ricreare i campi, così tastiera e tocchi non si interrompono.
@@ -282,31 +281,40 @@ function sync(skip) {
     el.classList.toggle('started', started(ex));
     $('.ex-head', el).innerHTML = head(ex);
   });
+  const bar = $('#bar'), busy = today().some(started);
+  if (bar.hidden === busy) {
+    bar.hidden = !busy;
+    if (busy) move($('div', bar), [{ opacity: 0, translate: '0 40px' }, { opacity: 1, translate: '0 0' }], 260);
+  }
   $$('[data-a="past"]').forEach(el => { const l = entry(el.dataset.id); if (l) el.innerHTML = pastHead(l); });
 }
 function render() {
-  $('#title').innerHTML = `<span>Giorno ${day + 1}</span>`;
-  if (!$('#days div')) $('#days').innerHTML = '<div>' + db.days.map((_, i) => `<button data-a="day" data-i="${i}">Giorno ${i + 1}<small aria-hidden="true"></small></button>`).join('') + '</div>';
-  $('#days div').style.setProperty('--day', day);
-  $$('#days button').forEach((b, i) => b.setAttribute('aria-current', i === day));
-  showRest();
+  $('#date').textContent = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
   const list = today();
+  const size = l => `<div class="size"><div class="step">
+      <button data-a="size" data-d="-1" aria-label="Togli l’ultima serie" ${l.sets.length === 1 ? 'disabled' : ''}>${MINUS}</button>
+      <output>${l.sets.length} serie</output>
+      <button data-a="size" data-d="1" aria-label="Aggiungi una serie" ${l.sets.length === 10 ? 'disabled' : ''}>${PLUS}</button></div></div>`;
+  const body = ex => {
+    const l = start(ex);
+    return editor(l, `<button class="link" data-a="history">Storico</button><button class="link" data-a="edit">Modifica</button><button class="link" data-a="off">Togli</button>`,
+      `${ex.note ? `<p class="memo">${esc(ex.note)}</p>` : ''}<button class="link try" data-a="try" hidden></button>`, size(l));
+  };
   const card = ex => `<section class="ex" data-ex="${ex.id}">
-      <button class="ex-head" data-a="toggle" aria-expanded="${open === ex.id}"></button>
-      ${open === ex.id ? editor(start(ex), `<button class="link" data-a="history">Storico</button><button class="link" data-a="swap">Cambia</button><button class="link" data-a="edit">Modifica</button>`,
-        `${ex.note ? `<p class="memo">${esc(ex.note)}</p>` : ''}<button class="link try" data-a="try" hidden></button>`) : ''}
-    </section>`;
+      <button class="ex-head" data-a="toggle" aria-expanded="${open === ex.id}"></button>${open === ex.id ? body(ex) : ''}</section>`;
+  // Ultima volta in cui ogni gruppo è stato allenato
+  const last = {};
+  for (const l of db.log) if (done(l).length) { const g = exercise(l.ex).group; if (!last[g] || l.t > last[g].t) last[g] = l; }
   const block = g => {
     const here = list.filter(ex => ex.group === g);
-    if (!g && !here.length) return '';
-    return `<section class="group" aria-label="${g || 'Altro'}"><div class="group-head"><h2>${g || 'Altro'}</h2>${g ? `<button class="link plus" data-a="add" data-g="${g}" aria-label="Aggiungi esercizio: ${g}">${PLUS}</button>` : ''}</div>${here.map(card).join('')}</section>`;
+    if (!g && !here.length && !db.ex.some(ex => !ex.group)) return '';
+    const when = here.length || !last[g] ? '' : isNow(last[g]) ? 'fatto oggi' : `ultima volta ${date(last[g].t)}`;
+    return `<section class="group" aria-label="${g || 'Altro'}"><div class="group-head"><h2>${g || 'Altro'}</h2><span class="when">${when}</span>
+      <button class="link plus" data-a="add" data-g="${g || ''}" aria-label="Aggiungi esercizio: ${g || 'Altro'}">${PLUS}</button></div>${here.map(card).join('')}</section>`;
   };
-  const copy = db.days.map((d, i) => i !== day && d.length
-    ? `<button class="link" data-a="copy" data-i="${i}">Copia da Giorno ${i + 1}</button>` : '').join('');
   const remind = backupDue() ? `<section class="remind" aria-label="Promemoria"><p>${db.backup ? `L’ultima copia dei dati è del ${date(db.backup)}.` : 'Non hai ancora salvato una copia dei dati.'}</p>
     <button class="link" data-a="export">Salva una copia</button><button class="link" data-a="later">Più tardi</button></section>` : '';
-  $('#list').innerHTML = remind + (list.length ? '' : `<p class="empty">Tocca + per aggiungere un esercizio.</p>${copy ? `<div class="copy">${copy}</div>` : ''}`)
-    + [...GROUPS, null].map(block).join('');
+  $('#list').innerHTML = remind + (db.ex.length ? '' : '<p class="empty">Tocca + per aggiungere il primo esercizio.</p>') + [...GROUPS, null].map(block).join('');
   sync();
 }
 
@@ -323,7 +331,8 @@ function leave() {
   if (page.open) page.close();
   else if (!page.innerHTML) return;
   page.innerHTML = '';
-  openPast = null;
+  openPast = resumeTo = null;
+  if (dayOver()) clearDay();
   prune(); save(); render();
 }
 const counter = (name, label, value, one) => `<div class="field"><span>${label}</span><div class="step">
@@ -332,41 +341,47 @@ const counter = (name, label, value, one) => `<div class="field"><span>${label}<
     <button type="button" data-a="count" data-d="1" aria-label="Una ${one} in più">${PLUS}</button></div></div>`;
 const nameField = value => `<label class="field"><span>Nome</span><input name="name" maxlength="60" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" value="${esc(value)}"></label>`;
 
-// Aggiunge un esercizio al gruppo oppure, con old, ne prende il posto.
-function pick(group, old) {
+// Scelta dell'esercizio per un gruppo: quelli già fatti, dal più recente, oppure uno nuovo.
+function pick(group) {
   const used = ex => (past(ex.id)[0] || { t: 0 }).t;
-  const list = db.ex.filter(ex => ex.group === group && !db.days[day].includes(ex.id)).sort((a, b) => used(b) - used(a));
-  show(old ? 'Cambia esercizio' : group, `${old ? `<p class="lead">Al posto di ${esc(old.name)}. I suoi carichi restano salvati.</p>` : ''}
-    ${list.length ? `<div class="rows">${list.map(ex => {
+  const list = db.ex.filter(ex => ex.group === group && !db.today.ids.includes(ex.id)).sort((a, b) => used(b) - used(a));
+  const create = `<form class="body" data-new="${group || ''}" ${list.length ? 'hidden' : ''}>${nameField('')}
+      <button class="primary">Aggiungi</button><p class="note" role="status"></p></form>`;
+  show(group || 'Altro', list.length ? `<div class="rows"><button class="secondary" data-a="fresh">Nuovo esercizio</button></div>${create}
+    <div class="rows">${list.map(ex => {
       const l = past(ex.id)[0], kg = l ? top(done(l)) : 0;
-      return `<section class="ex started"><button class="ex-head" data-a="use" data-ex="${ex.id}" data-old="${old ? old.id : ''}">
+      return `<section class="ex started"><button class="ex-head" data-a="use" data-ex="${ex.id}">
         <span class="name">${esc(ex.name)}</span><span class="load">${kg ? num(kg) + ' kg' : ''}</span><span class="sub">${l ? lastTime(l) : 'Mai fatto'}</span></button></section>`;
-    }).join('')}</div>` : ''}
-    <form class="body" data-new="${group || ''}" data-old="${old ? old.id : ''}">
-      ${list.length ? '<h3>Nuovo esercizio</h3>' : ''}${nameField('')}${counter('sets', 'Serie', old ? old.sets : 3, 'serie')}
-      <button class="primary">${old ? 'Cambia' : 'Aggiungi'}</button><p class="note" role="status"></p></form>`, 'hist');
+    }).join('')}</div>` : create, 'hist');
   if (!list.length) $('input', page).focus();
 }
-function place(ex, oldId, was = snap()) {
-  const ids = db.days[day], i = ids.indexOf(oldId);
-  if (i < 0) ids.push(ex.id); else ids[i] = ex.id;
+function place(ex) {
+  if (dayOver()) clearDay();
+  if (!db.today.ids.length) db.today.t = Date.now();
+  if (!db.today.ids.includes(ex.id)) db.today.ids.push(ex.id);
   open = ex.id;
   leave();
-  unfold($(`#list [data-ex="${ex.id}"] .fold`));
-  if (i >= 0) toast(`${exercise(oldId).name} sostituito`, was);
+  const card = $(`#list [data-ex="${ex.id}"]`);
+  card.scrollIntoView({ block: 'nearest' });
+  unfold($('.fold', card));
+}
+// Riepilogo: i dati sono già salvati, qui si possono solo rileggere o riaprire.
+function summary(list) {
+  const sets = list.reduce((n, l) => n + done(l).length, 0);
+  show('Allenamento finito', `<p class="lead">${list.length} ${list.length === 1 ? 'esercizio' : 'esercizi'}, ${sets} serie. È tutto salvato nello storico.</p>
+    <div class="rows">${list.map(l => `<section class="ex started"><div class="ex-head"><span class="name">${esc(exercise(l.ex).name)}</span>
+      <span class="state">${change(l) || '<span class="chip">Prima volta</span>'}</span><span class="sub">${describe(done(l))}</span></div></section>`).join('')}</div>
+    <div class="rows after"><button class="secondary" data-a="resume">Riprendi allenamento</button></div>`, 'hist');
+  $$('.chip', page).forEach((c, i) => pop(c, 120 + i * 35));
 }
 function form(ex) {
-  const list = today().filter(e => e.group === ex.group), i = list.indexOf(ex);
   show('Modifica esercizio', `<form class="body" data-ex="${ex.id}">
     ${nameField(ex.name)}
     <label class="field"><span>Gruppo</span><select name="group">${ex.group ? '' : '<option value="">Scegli</option>'}${GROUPS.map(g => `<option ${g === ex.group ? 'selected' : ''}>${g}</option>`).join('')}</select></label>
-    <div class="pair">${counter('sets', 'Serie', ex.sets, 'serie')}${counter('goal', 'Obiettivo rip.', ex.goal || '–', 'ripetizione')}</div>
+    ${counter('goal', 'Obiettivo ripetizioni', ex.goal || '–', 'ripetizione')}
     <p class="help">Se raggiungi l’obiettivo in tutte le serie, la volta dopo l’app ti propone ${num(KG_STEP)} kg in più, o ${num(KG_STEP_DUMBBELL)} kg con i manubri.</p>
     <label class="field"><span>Nota</span><input name="note" maxlength="120" autocomplete="off" autocapitalize="sentences" enterkeyhint="done" placeholder="Es. panca al 3° foro" value="${esc(ex.note || '')}"></label>
     <button class="primary">Salva</button>
-    ${list.length > 1 ? `<div class="pair"><button type="button" class="secondary" data-a="move" data-d="-1" ${i === 0 ? 'disabled' : ''}>Sposta su</button>
-      <button type="button" class="secondary" data-a="move" data-d="1" ${i === list.length - 1 ? 'disabled' : ''}>Sposta giù</button></div>` : ''}
-    <button type="button" class="secondary" data-a="takeoff">Togli da Giorno ${day + 1}</button>
     <button type="button" class="link danger" data-a="remove">Elimina esercizio e storico</button>
     <p class="note" role="status"></p></form>`);
 }
@@ -442,6 +457,7 @@ function options() {
   show('Opzioni', `<div class="body">
     <h3>Copia dei dati</h3>
     <p>I dati sono solo su questo telefono. Se rimuovi l’app dalla schermata Home li perdi: salva ogni tanto una copia in File o iCloud Drive.</p>
+    <p>Per portare qui i tuoi esercizi, ripristina una copia salvata dalla versione a tre giorni.</p>
     <button class="primary" data-a="export">Salva una copia</button>
     <button class="secondary" data-a="import">Ripristina una copia</button>
     ${localStorage.getItem(KEY + '-prima') ? '<button class="secondary" data-a="rollback">Torna a prima del ripristino</button>' : ''}
@@ -487,20 +503,12 @@ function replaceAll(d, text) {
   try { localStorage.setItem(KEY + '-prima', was.data); }
   catch { return note('Spazio insufficiente per conservare i dati attuali. Ripristino annullato.'); }
   db = d; open = openPast = null;
-  day = pickDay();
   leave();
   toast(text, was);
 }
 
 /* Azioni */
 const actions = {
-  day(b) {
-    const from = day;
-    day = +b.dataset.i; open = null; render(); scrollTo(0, 0);
-    if (day === from) return;
-    move($('#list'), [{ opacity: 0, translate: `${day > from ? 20 : -20}px 0` }, { opacity: 1, translate: '0 0' }], 260);
-    $('#title span').classList.add('draw');
-  },
   toggle(b) {
     const { ex: id } = b.closest('.ex').dataset, old = open, box = $(`#list [data-ex="${old}"] .fold:not([inert])`), height = box ? box.offsetHeight : 0;
     open = old === id ? null : id;
@@ -526,16 +534,53 @@ const actions = {
       return toast(missing === 'kg' ? 'Scrivi il peso, oppure 0 se è a corpo libero.' : 'Scrivi le ripetizioni.');
     }
     s.done = !s.done;
-    if (s.done && el.closest('#list')) l.day = day;
     save(); sync();
     changedPast(b);
     if (!s.done) return;
     celebrate(b, l);
     if (prefs.timer && el.closest('#list')) rest(Date.now());
   },
-  add(b) { pick(b.dataset.g); },
-  swap(b) { const ex = exercise(b.closest('.ex').dataset.ex); pick(ex.group, ex); },
-  use(b) { place(exercise(b.dataset.ex), b.dataset.old); },
+  add(b) { pick(b.dataset.g || null); },
+  use(b) { place(exercise(b.dataset.ex)); },
+  fresh(b) {
+    const f = $('form', page);
+    b.parentNode.remove();
+    f.hidden = false;
+    move(f, [{ opacity: 0, translate: '0 -10px' }, { opacity: 1, translate: '0 0' }], 200);
+    $('input', f).focus();
+  },
+  size(b) {
+    const l = entry(b.closest('.editor').dataset.entry), d = +b.dataset.d, last = l.sets[l.sets.length - 1];
+    if (d < 0 && last.done) return toast('L’ultima serie è già fatta: togli prima la spunta.');
+    if (d > 0) l.sets.push({ kg: last.kg, reps: last.reps, done: false }); else l.sets.pop();
+    exercise(l.ex).sets = l.sets.length;
+    save(); render();
+    if (d > 0) move($$('#list .set[data-i]').pop(), [{ opacity: 0, translate: '0 -10px' }, { opacity: 1, translate: '0 0' }], 180);
+    const same = $(`#list [data-a="size"][data-d="${d}"]`);
+    if (!same.disabled) same.focus({ preventScroll: true });
+  },
+  off(b) {
+    const ex = exercise(b.closest('.ex').dataset.ex), was = snap(), kept = started(ex);
+    db.today.ids = db.today.ids.filter(id => id !== ex.id);
+    open = null;
+    prune(); save(); render();
+    toast(kept ? `${ex.name} tolto. Le serie fatte restano nello storico.` : `${ex.name} tolto`, was);
+  },
+  finish() {
+    const list = today().filter(started).map(ex => current(ex.id)), was = snap();
+    clearDay(); rest(0); save(); render();
+    scrollTo(0, 0);
+    summary(list);
+    resumeTo = was;
+  },
+  resume() {
+    const u = resumeTo;
+    if (!u) return;
+    db = JSON.parse(u.data);
+    leave();
+    open = u.open;
+    render();
+  },
   edit(b) { form(exercise(b.closest('.ex').dataset.ex)); },
   history(b) { openPast = null; history(exercise(b.closest('.ex').dataset.ex)); },
   past(b) { openPast = openPast === b.dataset.id ? null : b.dataset.id; pastSnap = snap(); const y = page.scrollTop; history(exercise(b.dataset.ex)); page.scrollTop = y; unfold($('.fold', page)); },
@@ -545,16 +590,9 @@ const actions = {
     openPast = null; save(); history(exercise(b.dataset.ex));
     toast('Voce eliminata', was);
   },
-  copy(b) {
-    const was = snap();
-    db.days[day] = [...db.days[b.dataset.i]];
-    save(); render();
-    toast(`Esercizi copiati da Giorno ${+b.dataset.i + 1}`, was);
-  },
   count(b) {
     const o = $('output', b.closest('.step')), n = parseInt(o.value, 10), d = +b.dataset.d;
-    if (o.name === 'sets') o.value = Math.min(10, Math.max(1, n + d));
-    else o.value = isNaN(n) ? (d > 0 ? FIRST_REPS : '–') : n + d < 1 ? '–' : Math.min(99, n + d);
+    o.value = isNaN(n) ? (d > 0 ? FIRST_REPS : '–') : n + d < 1 ? '–' : Math.min(99, n + d);
   },
   try(b) {
     const l = entry(b.closest('.editor').dataset.entry), kg = suggestion(l);
@@ -562,26 +600,11 @@ const actions = {
     save(); sync();
     $$('input[data-f="kg"]', b.closest('.editor')).forEach((x, i) => move(x, [{ opacity: 0, translate: '0 10px' }, { opacity: 1, translate: '0 0' }], 280, OUT, i * 50));
   },
-  move(b) {
-    const ids = db.days[day], ex = exercise(b.closest('form').dataset.ex);
-    const list = today().filter(e => e.group === ex.group), j = list.indexOf(ex) + +b.dataset.d;
-    const from = ids.indexOf(ex.id), to = ids.indexOf(list[j].id);
-    [ids[from], ids[to]] = [ids[to], ids[from]];
-    save();
-    $$('[data-a="move"]', page).forEach(x => { const k = j + +x.dataset.d; x.disabled = k < 0 || k >= list.length; });
-    note(`Posizione ${j + 1} di ${list.length}`);
-  },
-  takeoff(b) {
-    const { ex } = b.closest('form').dataset, was = snap();
-    db.days[day] = db.days[day].filter(id => id !== ex);
-    open = null; leave();
-    toast(`${exercise(ex).name} tolto da Giorno ${day + 1}`, was);
-  },
   remove(b) {
     const ex = exercise(b.closest('form').dataset.ex);
     if (!confirm(`Eliminare ${ex.name} da tutti i giorni, con tutto il suo storico?`)) return;
     const was = snap();
-    db.days = db.days.map(d => d.filter(id => id !== ex.id));
+    db.today.ids = db.today.ids.filter(id => id !== ex.id);
     db.ex = db.ex.filter(e => e !== ex);
     db.log = db.log.filter(l => l.ex !== ex.id);
     open = null; leave();
@@ -590,7 +613,7 @@ const actions = {
   undo() {
     const u = undoTo, hist = page.dataset.hist;
     if (!u) return;
-    db = JSON.parse(u.data); day = u.day; open = u.open;
+    db = JSON.parse(u.data); open = u.open;
     undoTo = null;
     save(); render();
     if (page.open && hist) history(exercise(hist));
@@ -611,10 +634,9 @@ const actions = {
 };
 
 // Se l'app è rimasta aperta da un allenamento passato, riparte da oggi invece di modificare quello vecchio.
-function refresh() { prune(); save(); open = null; day = pickDay(); render(); }
+function refresh() { if (dayOver()) clearDay(); prune(); save(); open = null; render(); }
 function expired(el) {
-  const box = el.closest('#list .editor');
-  if (!box || isNow(entry(box.dataset.entry))) return false;
+  if (!el.closest('#list, #bar') || !dayOver()) return false;
   refresh();
   return true;
 }
@@ -649,23 +671,18 @@ document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.dataset.past) return addPast(e.target);
   const was = snap();
-  const f = e.target.elements, name = f.name.value.trim(), sets = +f.sets.value, { old, ex: id } = e.target.dataset;
+  const f = e.target.elements, name = f.name.value.trim(), { ex: id } = e.target.dataset;
   if (!name) { note('Scrivi il nome dell’esercizio.'); return f.name.focus(); }
   if (!id) {
     // Stesso nome nello stesso gruppo: riprende l'esercizio che c'è già, con i suoi carichi.
     const group = e.target.dataset.new || null;
     let ex = db.ex.find(x => x.group === group && x.name.toLowerCase() === name.toLowerCase());
-    if (ex && db.days[day].includes(ex.id)) return note(`${ex.name} è già in Giorno ${day + 1}.`);
-    if (!ex) db.ex.push(ex = { id: uid(), name, group, sets, goal: null, note: '' });
-    return place(ex, old, was);
+    if (ex && db.today.ids.includes(ex.id)) return note(`${ex.name} è già nell’allenamento di oggi.`);
+    if (!ex) db.ex.push(ex = { id: uid(), name, group, sets: 3, goal: null, note: '' });
+    return place(ex);
   }
   const ex = exercise(id);
-  Object.assign(ex, { name, sets, group: f.group.value || null, goal: parseInt(f.goal.value, 10) || null, note: f.note.value.trim() });
-  const l = current(ex.id);
-  if (l) {
-    while (l.sets.length < sets) l.sets.push({ ...l.sets[l.sets.length - 1], done: false });
-    while (l.sets.length > sets && !l.sets[l.sets.length - 1].done) l.sets.pop();
-  }
+  Object.assign(ex, { name, group: f.group.value || null, goal: parseInt(f.goal.value, 10) || null, note: f.note.value.trim() });
   save(); leave();
   toast('Modifiche salvate', was);
 });
@@ -676,14 +693,14 @@ page.addEventListener('close', () => { if (!page.open) leave(); });
 let seen = new Date().toDateString();
 document.addEventListener('visibilitychange', () => {
   const now = new Date().toDateString();
-  if (document.hidden || now === seen) return;
+  if (document.hidden || (now === seen && !dayOver())) return;
   seen = now;
   if (page.open) return;
   refresh();
 });
 
+if (dayOver()) clearDay();
 prune();
-day = pickDay();
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
@@ -694,7 +711,8 @@ addEventListener('storage', e => {
   db = d;
   hideToast();
   if (page.open) page.close();
-  page.innerHTML = ''; openPast = null;
+  page.innerHTML = ''; openPast = resumeTo = null;
+  if (!exercise(open)) open = null;
   render();
 });
 
