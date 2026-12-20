@@ -18,6 +18,13 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const num = n => n == null ? '' : n.toLocaleString('it-IT', { maximumFractionDigits: 2, useGrouping: false });
 const blank = () => ({ v: 3, ex: [], today: { t: null, ids: [] }, log: [], backup: null });
 const GROUPS = ['Petto', 'Schiena', 'Spalle', 'Tricipiti', 'Bicipiti', 'Gambe'];
+// Esercizi già pronti: si aggiungono una volta sola, poi si possono rinominare o eliminare come gli altri.
+const PRESETS = {
+  Schiena: ['Lat machine prona', 'Lat machine supina', 'Lat machine neutra', 'Rematore alla macchina'],
+  Spalle: ['Lento avanti macchina', 'Lento avanti manubri', 'Lento avanti bilanciere'],
+  Tricipiti: ['Pushdown al cavo', 'Close grip bench press', 'Overhead extension'],
+  Bicipiti: ['Curl manubri', 'Curl bilanciere', 'Curl cavo basso'],
+};
 
 const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
 const MINUS = icon('M5 12h14'), PLUS = icon('M5 12h14M12 5v14'), CHECK = icon('M5 12.5l4.5 4.5L19 7.5');
@@ -46,8 +53,8 @@ function clean(d, loose) {
   const ex = good(d.ex, okEx), log = good(d.log, okLog), ids = new Set(ex.map(e => e.id));
   if (!loose && (ex.length !== d.ex.length || log.length !== d.log.length)) return null;
   const t = d.today && when(d.today.t), chosen = t && Array.isArray(d.today.ids) ? [...new Set(d.today.ids)].filter(i => ids.has(i)) : [];
-  return {
-    v: 3,
+  return withPresets({
+    v: 3, presets: d.presets === true,
     ex: ex.map(e => ({
       id: e.id, name: e.name.trim().slice(0, 60), group: GROUPS.includes(e.group) ? e.group : null, sets: e.sets,
       goal: Number.isInteger(e.goal) && num(e.goal, 1, 99) ? e.goal : null, note: typeof e.note === 'string' ? e.note.slice(0, 120) : '',
@@ -58,7 +65,16 @@ function clean(d, loose) {
       sets: l.sets.map(x => ({ kg: x.kg, reps: x.reps, done: x.done === true && x.reps >= 1 })),
     })),
     backup: when(d.backup), snooze: when(d.snooze),
-  };
+  });
+}
+function withPresets(d) {
+  if (d.presets) return d;
+  const names = new Set(d.ex.map(e => e.name.toLowerCase()));
+  for (const group in PRESETS) for (const name of PRESETS[group]) {
+    if (!names.has(name.toLowerCase())) d.ex.push({ id: uid(), name, group, sets: 3, goal: null, note: '' });
+  }
+  d.presets = true;
+  return d;
 }
 function read(raw, loose) {
   try { const d = JSON.parse(raw); return clean(d && d.v < 3 ? upgrade(d) : d, loose); } catch { return null; }
@@ -77,7 +93,7 @@ function upgrade(d) {
   return out;
 }
 function load() {
-  const raw = localStorage.getItem(KEY), d = raw ? read(raw) : blank();
+  const raw = localStorage.getItem(KEY), d = raw ? read(raw) : clean(blank());
   lost = localStorage.getItem(KEY + '-illeggibile');
   if (d) {
     // Versioni precedenti: l'originale resta da parte, perché dopo la conversione non si torna indietro.
@@ -87,7 +103,7 @@ function load() {
   }
   lost = raw;
   try { localStorage.setItem(KEY + '-illeggibile', raw); } catch {}
-  return read(raw, true) || blank();
+  return read(raw, true) || clean(blank());
 }
 function save() {
   if (undoTo) hideToast(); // dopo un'altra modifica, annullare cancellerebbe anche quella
@@ -335,7 +351,8 @@ function render() {
   const repeat = again.length ? `<section class="group again" aria-label="Ripeti un allenamento"><div class="group-head"><h2>Ripeti</h2></div>${again.map(s => `<div class="ex started">
     <button class="ex-head" data-a="repeat" data-ids="${s.ids}"><span class="name">${date(s.t, { weekday: 'long', day: 'numeric', month: 'short' })}</span>
     <span class="when">${s.ids.length} ${s.ids.length === 1 ? 'esercizio' : 'esercizi'}</span><span class="sub">${esc(s.ids.map(i => exercise(i).name).join(', '))}</span></button></div>`).join('')}</section>` : '';
-  $('#list').innerHTML = damaged + remind + repeat + (db.ex.length ? '' : '<p class="empty">Tocca + per aggiungere il primo esercizio.</p>') + [...GROUPS, null].map(block).join('');
+  $('#list').innerHTML = damaged + remind + repeat + (db.log.length || list.length ? '' : '<p class="empty">Tocca + per scegliere gli esercizi di oggi.</p>') + [...GROUPS, null].map(block).join('')
+    + '<button class="secondary all" data-a="progress">Storico</button>';
   sync();
 }
 
@@ -388,12 +405,14 @@ function place(ex) {
   unfold($('.fold', card));
 }
 // Riepilogo: i dati sono già salvati, qui si possono solo rileggere o riaprire.
-function summary(list) {
+function summary(ids) {
+  const list = ids.map(entry).filter(l => l && done(l).length);
+  if (!list.length) return leave();
   const sets = list.reduce((n, l) => n + done(l).length, 0);
   show('Allenamento finito', `<p class="lead">${list.length} ${list.length === 1 ? 'esercizio' : 'esercizi'}, ${sets} serie. È tutto salvato nello storico.</p>
     <div class="rows">${list.map(l => `<section class="ex started"><div class="ex-head"><span class="name">${esc(exercise(l.ex).name)}</span>
       <span class="state">${change(l) || '<span class="chip">Prima volta</span>'}</span><span class="sub">${describe(done(l))}</span></div></section>`).join('')}</div>
-    <div class="rows after"><button class="secondary" data-a="resume">Riprendi allenamento</button></div>`, 'hist');
+    <div class="rows after"><button class="secondary" data-a="progress" data-ids="${ids}">Storico</button><button class="secondary" data-a="resume">Riprendi allenamento</button></div>`, 'hist');
   $$('.chip', page).forEach((c, i) => pop(c, 120 + i * 35));
 }
 function form(ex) {
@@ -412,20 +431,21 @@ function pastHead(l) {
   return `<span class="name">${date(l.t, { weekday: 'short', day: 'numeric', month: 'short' })}</span><span class="state">${d.length ? change(l) : ''}</span>
     <span class="sub">${d.length ? describe(d) : 'Nessuna serie'}</span>`;
 }
-// Andamento del peso massimo. L'elenco sotto riporta gli stessi dati in forma di testo.
+// Andamento del peso massimo, o delle ripetizioni totali se l'esercizio è a corpo libero.
 function chart(ex) {
-  const pts = past(ex.id).map(l => ({ t: l.t, kg: top(done(l)) })).reverse();
-  if (pts.length < 3 || !pts.some(p => p.kg)) return { html: '', wire() {} };
+  const all = past(ex.id).reverse(), free = !all.some(l => top(done(l))), unit = free ? 'rip.' : 'kg';
+  const pts = all.map(l => ({ t: l.t, kg: free ? done(l).reduce((n, s) => n + s.reps, 0) : top(done(l)) }));
+  if (pts.length < 2) return { html: '', wire() {} };
   const W = 340, H = 130, L = 8, R = 46, T = 14, B = 12;
   const lo = Math.min(...pts.map(p => p.kg)), hi = Math.max(...pts.map(p => p.kg)), t0 = pts[0].t, t1 = pts[pts.length - 1].t;
-  const x = p => L + (p.t - t0) / (t1 - t0) * (W - L - R), y = kg => hi === lo ? H / 2 : T + (hi - kg) / (hi - lo) * (H - T - B);
+  const x = p => L + (p.t - t0) / (t1 - t0 || 1) * (W - L - R), y = kg => hi === lo ? H / 2 : T + (hi - kg) / (hi - lo) * (H - T - B);
   const grid = [...new Set([hi, lo])].map(v => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${W - R + 10}" y="${y(v) + 4}">${num(v)}</text>`).join('');
   const html = `<figure class="chart"><figcaption><b></b> <span></span></figcaption>
-    <svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="Peso massimo: da ${num(pts[0].kg)} kg il ${date(t0)} a ${num(pts[pts.length - 1].kg)} kg il ${date(t1)}">
+    <svg viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${free ? 'Ripetizioni totali' : 'Peso massimo'}: da ${num(pts[0].kg)} ${unit} il ${date(t0)} a ${num(pts[pts.length - 1].kg)} ${unit} il ${date(t1)}">
     ${grid}<polyline points="${pts.map(p => `${x(p).toFixed(1)},${y(p.kg).toFixed(1)}`).join(' ')}"/><line class="cursor" y1="${T - 8}" y2="${H - 4}"/><circle r="5.5"/></svg>
     <div class="ends" aria-hidden="true"><span>${date(t0)}</span><span>${date(t1)}</span></div></figure>`;
-  function wire() {
-    const svg = $('.chart svg', page), line = $('.cursor', svg), dot = $('circle', svg);
+  function wire(root = page) {
+    const svg = $('.chart svg', root), line = $('.cursor', svg), dot = $('circle', svg);
     let at;
     const go = i => {
       at = Math.max(0, Math.min(pts.length - 1, i));
@@ -433,8 +453,8 @@ function chart(ex) {
       line.setAttribute('x1', x(p)); line.setAttribute('x2', x(p));
       line.style.opacity = at === pts.length - 1 ? 0 : 1;
       dot.setAttribute('cx', x(p)); dot.setAttribute('cy', y(p.kg));
-      $('.chart b', page).textContent = `${num(p.kg)} kg`;
-      $('.chart figcaption span', page).textContent = date(p.t);
+      $('.chart b', root).textContent = `${num(p.kg)} ${unit}`;
+      $('.chart figcaption span', root).textContent = date(p.t);
     };
     const near = e => {
       const r = svg.getBoundingClientRect(), px = (e.clientX - r.left) / r.width * W;
@@ -447,6 +467,22 @@ function chart(ex) {
     go(pts.length - 1);
   }
   return { html, wire };
+}
+// Tutti gli esercizi già fatti, per gruppo: carico attuale e differenza dalla prima volta.
+function progress(from = null) {
+  const row = ex => {
+    const all = past(ex.id), first = all[all.length - 1], kg = top(done(all[0])), gain = kg - top(done(first));
+    return `<section class="ex started"><button class="ex-head" data-a="trace" data-ex="${ex.id}" aria-expanded="false"><span class="name">${esc(ex.name)}</span>
+      <span class="load">${kg ? num(kg) + ' kg' : ''}</span>
+      <span class="sub">${all.length === 1 ? `1 allenamento, ${date(first.t)}` : `${all.length} allenamenti dal ${date(first.t)}`}</span>
+      <span class="state">${gain ? `<span class="chip ${gain > 0 ? 'up' : ''}">${gain > 0 ? '+' : '−'}${num(Math.abs(gain))} kg</span>` : ''}</span></button></section>`;
+  };
+  const html = [...GROUPS, null].map(g => {
+    const list = db.ex.filter(ex => ex.group === g && past(ex.id).length);
+    return list.length ? `<section class="rows" aria-label="${g || 'Altro'}"><div class="group-head"><h2>${g || 'Altro'}</h2></div>${list.map(row).join('')}</section>` : '';
+  }).join('');
+  back = from;
+  show('Storico', html ? `<div class="groups">${html}</div>` : '<p class="lead">Qui trovi i progressi di ogni esercizio dopo la prima serie segnata.</p>');
 }
 const isoDay = t => new Date(t).toLocaleDateString('sv-SE');
 function history(ex) {
@@ -514,7 +550,7 @@ async function importData(file) {
   const d = file.size < 2e7 ? read(await file.text()) : null;
   if (!d) return note('Questo file non è una copia valida di GYMTRACKER. I tuoi dati non sono cambiati.');
   const n = d.log.filter(l => done(l).length).length;
-  if (!confirm(`Sostituire i dati attuali? La copia contiene ${d.ex.length} esercizi e ${n} voci di storico.`)) return;
+  if (!confirm(`Sostituire i dati attuali? La copia contiene ${n} voci di storico.`)) return;
   replaceAll(d, 'Copia ripristinata');
 }
 // I dati sostituiti restano da parte, così si può tornare indietro anche dopo.
@@ -589,15 +625,18 @@ const actions = {
     const list = today().filter(started).map(ex => current(ex.id)), was = snap();
     clearDay(); save(); render();
     scrollTo(0, 0);
-    summary(list);
+    summary(list.map(l => l.id));
     resumeTo = was;
   },
   resume() {
     const u = resumeTo;
     if (!u) return;
-    db = JSON.parse(u.data);
+    // Si riprendono solo gli esercizi scelti: le correzioni fatte intanto nello storico restano.
+    const was = JSON.parse(u.data);
+    db.today = { t: was.today.t, ids: was.today.ids.filter(exercise) };
+    db.log.push(...was.log.filter(l => !done(l).length && !entry(l.id) && exercise(l.ex)));
     leave();
-    open = u.open;
+    open = exercise(u.open) ? u.open : null;
     render();
   },
   edit(b) { form(exercise(b.closest('[data-ex]').dataset.ex)); },
@@ -651,6 +690,35 @@ const actions = {
     back = () => pick(ex.group);
     openPast = null;
     history(ex);
+  },
+  progress(b) { const { ids } = b.dataset; progress(ids ? () => summary(ids.split(',')) : null); },
+  // Nello Storico ogni esercizio si apre sul posto con il suo grafico, uno alla volta.
+  trace(b) {
+    const card = b.closest('.ex'), old = $('.fold:not([inert])', page), same = card.contains(old);
+    if (old) {
+      const was = old.closest('.ex'), height = old.offsetHeight;
+      $('.ex-head', was).setAttribute('aria-expanded', false);
+      old.remove();
+      fold(old, height, was);
+    }
+    if (same) return;
+    const plot = chart(exercise(b.dataset.ex));
+    card.insertAdjacentHTML('beforeend', `<div class="fold"><div class="trace">${plot.html || '<p>Il grafico compare dal secondo allenamento.</p>'}
+      <button class="link" data-a="entries" data-ex="${b.dataset.ex}">Tutti gli allenamenti</button></div></div>`);
+    b.setAttribute('aria-expanded', true);
+    plot.wire(card.lastElementChild);
+    unfold(card.lastElementChild);
+  },
+  entries(b) {
+    const y = page.scrollTop, from = back, { ex: id } = b.dataset;
+    back = () => {
+      progress(from);
+      const head = $(`[data-a="trace"][data-ex="${id}"]`, page);
+      if (head) actions.trace(head);
+      page.scrollTop = y;
+    };
+    openPast = null;
+    history(exercise(id));
   },
   async rescue() {
     try { await send(lost, 'gymtracker-originale'); } catch (e) { if (e.name !== 'AbortError') toast('File non salvato. Riprova.'); }

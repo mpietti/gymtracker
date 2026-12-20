@@ -64,7 +64,8 @@ svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColo
 /* Testata */
 .top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px calc(var(--side) + 6px) 18px; }
 h1, h2 { font-family: var(--display); font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; }
-h1 { font-size: 40px; }
+h1 { font-size: 40px; line-height: 44px; }
+body > .top { align-items: flex-start; } /* Opzioni in linea con il titolo, non con la data */
 h2 { font-size: 32px; overflow-wrap: anywhere; min-width: 0; }
 h1 span { position: relative; isolation: isolate; display: inline-block; }
 h1 span::before {
@@ -110,6 +111,8 @@ h3 { font-family: var(--display); font-size: 22px; font-weight: 800; letter-spac
 .started .load { color: var(--ink); }
 .sub { font-size: 14px; color: var(--muted); }
 .state { display: flex; justify-content: flex-end; align-items: center; min-height: 24px; }
+.all { margin: 8px 0 0; }
+.groups { display: grid; gap: 20px; }
 .again { margin-bottom: 8px; }
 .again .name::first-letter { text-transform: uppercase; }
 .again .sub { grid-column: 1 / -1; }
@@ -222,6 +225,9 @@ dialog .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-in
 .chart circle { fill: var(--lime); stroke: var(--edge); stroke-width: 2; }
 .chart text { fill: var(--muted); stroke: none; font-size: 12px; }
 .chart .ends { display: flex; justify-content: space-between; padding: 2px 46px 0 2px; font-size: 14px; color: var(--muted); }
+.trace { padding: 0 calc(var(--pad) + 2px) 14px; }
+.trace .chart { margin: 0 0 10px; padding: 0; background: none; border-radius: 0; box-shadow: none; }
+.trace p { margin-bottom: 12px; font-size: 15px; color: var(--muted); }
 .late { margin-top: 24px; }
 .late .field { margin-bottom: 12px; }
 input[type="date"] { -webkit-appearance: none; appearance: none; min-width: 0; }

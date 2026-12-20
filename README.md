@@ -9,7 +9,8 @@ Progetto personale: una web app per segnare i carichi in palestra e ritrovarli l
 - Una schermata per l'allenamento di oggi, divisa per gruppo muscolare
 - Ripeti uno degli ultimi allenamenti con un tocco
 - Peso e ripetizioni già compilati dall'ultima volta: basta una spunta per serie
-- Confronto con l'allenamento precedente, storico e grafico per esercizio
+- Confronto con l'allenamento precedente
+- Storico di tutti gli esercizi, con progressi e grafico
 - Suggerimento di aumento quando raggiungi l'obiettivo di ripetizioni
 - Tema chiaro e scuro
 
