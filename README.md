@@ -1,6 +1,6 @@
 # GYMTRACKER
 
-Web app per segnare i carichi in palestra e ritrovarli la volta dopo. Si installa sull'iPhone e funziona anche offline.
+Progetto personale: una web app per segnare i carichi in palestra e ritrovarli la volta dopo. Si installa sull'iPhone e funziona anche offline.
 
 **[Apri l'app](https://mpietti.github.io/gymtracker/)**
 
