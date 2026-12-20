@@ -1,5 +1,5 @@
 // Opzioni del telefono, separate dagli allenamenti. Va caricato prima dello stile per non far lampeggiare il tema.
-const PREFS_KEY = 'gymtracker-prova-opzioni';
+const PREFS_KEY = 'carichi-opzioni';
 const prefs = { theme: 'light' };
 try {
   const p = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};

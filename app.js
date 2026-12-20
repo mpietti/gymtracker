@@ -1,10 +1,10 @@
-/* Versione di prova: un solo allenamento alla volta, senza giorni fissi.
+/* Un solo allenamento alla volta, senza giorni fissi.
    Dati
    ex:    [{ id, name, group, sets, goal, note }]     tutti gli esercizi usati (goal = ripetizioni obiettivo)
    today: { t, ids: [id, …] }                         esercizi scelti per l'allenamento in corso e ora di inizio
    log:   [{ id, ex, t, sets: [{kg, reps, done}] }]   una voce per esercizio e allenamento
    Le serie si salvano a ogni spunta: "Fine allenamento" svuota solo la schermata. */
-const KEY = 'gymtracker-prova';
+const KEY = 'carichi';
 const KG_STEP = 2.5, KG_STEP_DUMBBELL = 2; // il secondo vale se il nome contiene "manubri" o "manubrio"
 const FIRST_REPS = 8;
 const MONTH = 30 * 864e5, WEEK = 7 * 864e5;
@@ -79,7 +79,12 @@ function upgrade(d) {
 function load() {
   const raw = localStorage.getItem(KEY), d = raw ? read(raw) : blank();
   lost = localStorage.getItem(KEY + '-illeggibile');
-  if (d) return d;
+  if (d) {
+    // Versioni precedenti: l'originale resta da parte, perché dopo la conversione non si torna indietro.
+    const old = /^{"v":([12]),/.exec(raw);
+    if (old) try { localStorage.setItem(`${KEY}-v${old[1]}`, raw); } catch {}
+    return d;
+  }
   lost = raw;
   try { localStorage.setItem(KEY + '-illeggibile', raw); } catch {}
   return read(raw, true) || blank();
@@ -474,7 +479,6 @@ function options() {
   show('Opzioni', `<div class="body">
     <h3>Copia dei dati</h3>
     <p>I dati sono solo su questo telefono. Se rimuovi l’app dalla schermata Home li perdi: salva ogni tanto una copia in File o iCloud Drive.</p>
-    <p>Per portare qui i tuoi esercizi, ripristina una copia salvata dalla versione a tre giorni.</p>
     <button class="primary" data-a="export">Salva una copia</button>
     <button class="secondary" data-a="import">Ripristina una copia</button>
     ${localStorage.getItem(KEY + '-prima') ? '<button class="secondary" data-a="rollback">Torna a prima del ripristino</button>' : ''}

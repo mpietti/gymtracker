@@ -2,7 +2,7 @@
 
 Progetto personale: una web app per segnare i carichi in palestra e ritrovarli la volta dopo. Si installa sull'iPhone e funziona anche offline.
 
-**[Apri l'app](https://mpietti.github.io/gymtracker/)** (online c'è la versione a tre giorni; questo ramo contiene la versione a schermata unica, in prova)
+**[Apri l'app](https://mpietti.github.io/gymtracker/)**
 
 ## Cosa fa
 
@@ -27,7 +27,7 @@ Niente account e niente tracciamento: gli allenamenti restano sul telefono. Da *
 HTML, CSS e JavaScript, senza dipendenze né build. Per provarla in locale:
 
 ```sh
-python -m http.server 8124
+python -m http.server 8123
 ```
 
 A ogni modifica va aumentato il numero di `CACHE` in `sw.js`, altrimenti le app installate non si aggiornano.
