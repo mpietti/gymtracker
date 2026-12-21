@@ -1,6 +1,6 @@
 // Ogni versione è un blocco unico: i file si usano solo dalla copia scaricata tutta insieme.
 // Dopo ogni modifica ai file va aumentato il numero, altrimenti l'app installata non si aggiorna.
-const CACHE = 'carichi-16';
+const CACHE = 'carichi-17';
 const FILES = ['./', 'style.css', 'theme.js', 'app.js', 'manifest.webmanifest', 'fonts/bricolage.woff2', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

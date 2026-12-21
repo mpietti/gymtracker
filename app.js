@@ -5,6 +5,7 @@
    log:   [{ id, ex, t, sets: [{kg, reps, done}] }]   una voce per esercizio e allenamento
    Le serie si salvano a ogni spunta: "Fine allenamento" svuota solo la schermata. */
 const KEY = 'carichi';
+const OPEN_KEY = KEY + '-aperto'; // esercizio aperto: se iOS chiude l'app tra due serie, si riparte da lì
 const KG_STEP = 2.5, KG_STEP_DUMBBELL = 2; // il secondo vale se il nome contiene "manubri" o "manubrio"
 const FIRST_REPS = 8;
 const MONTH = 30 * 864e5, WEEK = 7 * 864e5;
@@ -292,7 +293,8 @@ function editor(l, actions, intro = '', size = '') {
 function sync(skip) {
   $$('.editor').forEach(el => {
     const l = entry(el.dataset.entry);
-    if (!l) return;
+    // Numero di serie cambiato altrove: questo riquadro sta per essere ricreato.
+    if (!l || $$('.set[data-i]', el).length !== l.sets.length) return;
     // Nella lista le serie fatte sono bloccate: per correggerle si toglie la spunta.
     const lock = !!el.closest('#list');
     $$('.set[data-i]', el).forEach(x => x.classList.toggle('locked', lock && l.sets[x.dataset.i].done));
@@ -319,17 +321,18 @@ function sync(skip) {
   }
   $$('[data-a="past"]').forEach(el => { const l = entry(el.dataset.id); if (l) el.innerHTML = pastHead(l); });
 }
+const sizer = l => `<div class="size"><div class="step">
+    <button data-a="size" data-d="-1" aria-label="Togli l’ultima serie" ${l.sets.length === 1 ? 'disabled' : ''}>${MINUS}</button>
+    <output>${l.sets.length} serie</output>
+    <button data-a="size" data-d="1" aria-label="Aggiungi una serie" ${l.sets.length >= 10 ? 'disabled' : ''}>${PLUS}</button></div></div>`;
 function render() {
+  try { localStorage.setItem(OPEN_KEY, open || ''); } catch {}
   $('#date').textContent = new Date().toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' });
   const list = today();
-  const size = l => `<div class="size"><div class="step">
-      <button data-a="size" data-d="-1" aria-label="Togli l’ultima serie" ${l.sets.length === 1 ? 'disabled' : ''}>${MINUS}</button>
-      <output>${l.sets.length} serie</output>
-      <button data-a="size" data-d="1" aria-label="Aggiungi una serie" ${l.sets.length === 10 ? 'disabled' : ''}>${PLUS}</button></div></div>`;
   const body = ex => {
     const l = start(ex);
     return editor(l, `<button class="link" data-a="history">Storico</button><button class="link" data-a="edit">Modifica</button><button class="link" data-a="off">Togli</button>`,
-      `${ex.note ? `<p class="memo">${esc(ex.note)}</p>` : ''}<button class="link try" data-a="try" hidden></button>`, size(l));
+      `${ex.note ? `<p class="memo">${esc(ex.note)}</p>` : ''}<button class="link try" data-a="try" hidden></button>`, sizer(l));
   };
   const card = ex => `<section class="ex" data-ex="${ex.id}">
       <button class="ex-head" data-a="toggle" aria-expanded="${open === ex.id}"></button>${open === ex.id ? body(ex) : ''}</section>`;
@@ -491,7 +494,7 @@ function history(ex) {
   rows.sort((a, b) => b.t - a.t);
   const plot = chart(ex);
   show(ex.name, `${plot.html}<div class="rows"><button class="secondary" data-a="edit" data-ex="${ex.id}">Modifica esercizio</button></div><div class="rows">${rows.length ? rows.map(l => `<section class="ex started"><button class="ex-head" data-a="past" data-id="${l.id}" data-ex="${ex.id}" aria-expanded="${openPast === l.id}"></button>
-      ${openPast === l.id ? editor(l, `<button class="link danger" data-a="drop" data-id="${l.id}" data-ex="${ex.id}">Elimina voce</button>`) : ''}</section>`).join('') : `<p class="empty">Qui trovi i carichi dopo la prima serie segnata.</p>`}</div>
+      ${openPast === l.id ? editor(l, `<button class="link danger" data-a="drop" data-id="${l.id}" data-ex="${ex.id}">Elimina voce</button>`, '', sizer(l)) : ''}</section>`).join('') : `<p class="empty">Qui trovi i carichi dopo la prima serie segnata.</p>`}</div>
     <form class="body late" data-past="${ex.id}"><label class="field"><span>Hai dimenticato di segnare un allenamento?</span>
       <input type="date" name="date" max="${isoDay(Date.now() - 864e5)}" aria-label="Data dell’allenamento"></label>
       <button class="secondary">Aggiungi allenamento</button><p class="note" role="status"></p></form>`, 'hist');
@@ -578,7 +581,7 @@ const actions = {
     if (b.closest('.locked')) return;
     const value = f === 'reps' ? (old == null ? FIRST_REPS : old + +d) : (old || 0) + d * kgStep(l.ex);
     setValue(l, +i, f, Math.min(999, Math.max(f === 'reps' ? 1 : 0, value)), old);
-    before = l.sets[i][f];
+    if (document.activeElement === $(`input[data-f="${f}"][data-i="${i}"]`, b.closest('.editor'))) before = l.sets[i][f];
     save(); sync(); changedPast(b);
   },
   check(b) {
@@ -605,13 +608,15 @@ const actions = {
     $('input', f).focus();
   },
   size(b) {
-    const l = entry(b.closest('.editor').dataset.entry), d = +b.dataset.d, last = l.sets[l.sets.length - 1];
+    const l = entry(b.closest('.editor').dataset.entry), d = +b.dataset.d, last = l.sets[l.sets.length - 1], old = !!b.closest('#page'), y = page.scrollTop;
     if (d < 0 && last.done) return toast('L’ultima serie è già fatta: togli prima la spunta.');
     if (d > 0) l.sets.push({ kg: last.kg, reps: last.reps, done: false }); else l.sets.pop();
-    exercise(l.ex).sets = l.sets.length;
-    save(); render();
-    if (d > 0) move($$('#list .set[data-i]').pop(), [{ opacity: 0, translate: '0 -10px' }, { opacity: 1, translate: '0 0' }], 180);
-    const same = $(`#list [data-a="size"][data-d="${d}"]`);
+    if (!old) exercise(l.ex).sets = l.sets.length; // correggere il passato non cambia le serie delle prossime volte
+    save();
+    if (old) { history(exercise(l.ex)); page.scrollTop = y; toast('Voce modificata', pastSnap); } else render();
+    const root = old ? page : $('#list');
+    if (d > 0) move($$('.set[data-i]', root).pop(), [{ opacity: 0, translate: '0 -10px' }, { opacity: 1, translate: '0 0' }], 180);
+    const same = $(`[data-a="size"][data-d="${d}"]`, root);
     if (!same.disabled) same.focus({ preventScroll: true });
   },
   off(b) {
@@ -622,7 +627,7 @@ const actions = {
     toast(kept ? `${ex.name} tolto. Le serie fatte restano nello storico.` : `${ex.name} tolto`, was);
   },
   finish() {
-    const list = today().filter(started).map(ex => current(ex.id)), was = snap();
+    const list = db.log.filter(l => isNow(l) && done(l).length), was = snap(); // anche gli esercizi tolti dopo averli fatti
     clearDay(); save(); render();
     scrollTo(0, 0);
     summary(list.map(l => l.id));
@@ -751,16 +756,23 @@ const actions = {
 };
 
 // Se l'app è rimasta aperta da un allenamento passato, riparte da oggi invece di modificare quello vecchio.
-function refresh() { if (dayOver()) clearDay(); prune(); save(); open = null; render(); }
+function refresh() { if (dayOver()) clearDay(); prune(); save(); render(); }
 function expired(el) {
   if (!el.closest('#list, #bar') || !dayOver()) return false;
   refresh();
   return true;
 }
+// Con la tastiera ancora aperta "change" non è partito: il valore scritto va passato alle altre serie prima dell'azione.
+function commit() {
+  const x = document.activeElement;
+  if (!x || !x.matches('.editor input') || x.readOnly) return;
+  const l = entry(x.closest('.editor').dataset.entry);
+  if (l && l.sets[x.dataset.i][x.dataset.f] !== before) x.dispatchEvent(new Event('change', { bubbles: true }));
+}
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-a]');
   if (e.target.closest('.locked .step')) return toast('Togli la spunta per correggere la serie.');
-  if (b && !expired(b)) actions[b.dataset.a](b);
+  if (b && !expired(b)) { commit(); actions[b.dataset.a](b); }
 });
 document.addEventListener('focusin', e => {
   if (!e.target.matches('.editor input') || expired(e.target) || e.target.readOnly) return;
@@ -818,9 +830,11 @@ document.addEventListener('visibilitychange', () => {
   refresh();
 });
 
+open = db.today.ids.find(id => id === localStorage.getItem(OPEN_KEY)) || null;
 if (dayOver()) clearDay();
 prune();
 render();
+if (open) $(`#list [data-ex="${open}"]`).scrollIntoView({ block: 'nearest' });
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 
 // Un'altra scheda ha salvato: qui si ricaricano i dati, così nessuna delle due sovrascrive l'altra.
