@@ -12,6 +12,7 @@ Progetto personale: una web app per segnare i carichi in palestra e ritrovarli l
 - Confronto con l'allenamento precedente
 - Storico di tutti gli esercizi, con progressi e grafico
 - Suggerimento di aumento quando raggiungi l'obiettivo di ripetizioni
+- Durata dell'allenamento, con timer che si può nascondere
 - Tema chiaro e scuro
 
 ## Installazione su iPhone

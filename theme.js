@@ -1,9 +1,10 @@
 // Opzioni del telefono, separate dagli allenamenti. Va caricato prima dello stile per non far lampeggiare il tema.
 const PREFS_KEY = 'carichi-opzioni';
-const prefs = { theme: 'light' };
+const prefs = { theme: 'light', clock: 'show' };
 try {
   const p = JSON.parse(localStorage.getItem(PREFS_KEY)) || {};
   if (['light', 'dark', 'auto'].includes(p.theme)) prefs.theme = p.theme;
+  if (p.clock === 'hide') prefs.clock = 'hide';
 } catch {}
 const systemDark = matchMedia('(prefers-color-scheme: dark)');
 function applyTheme() {

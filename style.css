@@ -111,7 +111,8 @@ h3 { font-family: var(--display); font-size: 22px; font-weight: 800; letter-spac
 .started .load { color: var(--ink); }
 .sub { font-size: 14px; color: var(--muted); }
 .state { display: flex; justify-content: flex-end; align-items: center; min-height: 24px; }
-.all { margin: 8px 0 0; }
+/* Schermata di avvio: pulsanti al centro, a portata di pollice. 226px = testata e fondo pagina */
+.start { display: grid; gap: 4px; align-content: center; padding: 0 1.5px; min-height: calc(100svh - 226px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 .groups { display: grid; gap: 20px; }
 .again { margin-bottom: 8px; }
 .again .name::first-letter { text-transform: uppercase; }
@@ -159,7 +160,7 @@ h3 { font-family: var(--display); font-size: 22px; font-weight: 800; letter-spac
 
 .empty { padding: 0 6px 4px; color: var(--muted); max-width: 40ch; }
 
-/* Barra dell'allenamento: compare dalla prima serie fatta */
+/* Barra dell'allenamento: durata e fine */
 .bar {
   position: fixed; inset: auto 0 0; z-index: 1; max-width: 560px; margin-inline: auto; pointer-events: none;
   padding: 28px var(--side) calc(12px + env(safe-area-inset-bottom));
@@ -169,6 +170,7 @@ h3 { font-family: var(--display); font-size: 22px; font-weight: 800; letter-spac
   display: flex; align-items: center; gap: 12px; padding: 6px; pointer-events: auto;
   background: var(--card); border-radius: 99px; box-shadow: inset 0 0 0 1px var(--line), 0 12px 28px -16px rgb(9 11 9 / .45);
 }
+#clock { flex: none; min-width: 84px; padding-left: 14px; font-family: var(--display); font-size: 22px; font-weight: 800; letter-spacing: -0.02em; }
 .bar .primary { flex: 1; height: 46px; margin: 0 1.5px 3px; font-size: 16px; }
 [hidden] { display: none !important; }
 
